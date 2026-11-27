@@ -1,0 +1,115 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    strategy:
+      matrix:
+        include:
+          - runtime: win-x64
+            runner: windows-2025
+            machine: '0x8664'
+          - runtime: win-arm64
+            runner: windows-11-arm
+            machine: '0xAA64'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      RUNTIME: ${{ matrix.runtime }}
+      EXPECTED_MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish application and build installer
+        shell: pwsh
+        run: |
+          [xml]$project = Get-Content PopMiMi.csproj -Raw
+          $version = $project.Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Release tag must match the project version v$version."
+          }
+          dotnet publish PopMiMi.csproj -c Release -r $env:RUNTIME --self-contained true -p:DebugType=None -o "dist/publish/$env:RUNTIME"
+          if ($LASTEXITCODE -ne 0) { throw 'Application publish failed.' }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $compiler "/DAppVersion=$version" "/DRuntimeId=$env:RUNTIME" installer/PopMiMi.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
+      - name: Smoke test installation, repair and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-Item "dist/release/PopMiMi-$env:GITHUB_REF_NAME-$env:RUNTIME-Setup.exe").FullName
+          $location = Join-Path $env:RUNNER_TEMP 'PopMiMi test install'
+          $common = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $config = Join-Path $env:LOCALAPPDATA 'PopMiMi'
+          $sentinel = Join-Path $config 'installer-test.txt'
+          New-Item -Path $config -ItemType Directory -Force | Out-Null
+          Set-Content -Path $sentinel -Value 'keep user data'
+          New-Item -Path $startup -Force | Out-Null
+          New-ItemProperty -Path $startup -Name PopMiMi -Value '"C:\previous\PopMiMi.exe" --startup' -Force | Out-Null
+          foreach ($attempt in 1..2) {
+            $install = Start-Process -FilePath $setup -ArgumentList "$common /DIR=`"$location`" /LOG=`"$env:RUNNER_TEMP\popmimi-$attempt.log`"" -Wait -PassThru
+            if ($install.ExitCode -ne 0) {
+              Get-Content "$env:RUNNER_TEMP\popmimi-$attempt.log" -ErrorAction SilentlyContinue
+              throw "Setup exited with $($install.ExitCode)."
+            }
+          }
+          $exe = Join-Path $location 'PopMiMi.exe'
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne ($env:GITHUB_REF_NAME.TrimStart('v') + '.0')) {
+            throw 'Installed executable has the wrong version.'
+          }
+          $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
+          try {
+            $reader.BaseStream.Position = 0x3c
+            $reader.BaseStream.Position = $reader.ReadInt32() + 4
+            if ($reader.ReadUInt16() -ne [Convert]::ToInt32($env:EXPECTED_MACHINE, 16)) {
+              throw 'Installed executable has the wrong architecture.'
+            }
+          } finally { $reader.Dispose() }
+          if ((Get-ItemPropertyValue -Path $startup -Name PopMiMi) -ne ('"' + $exe + '" --startup')) {
+            throw 'Setup did not update the existing startup entry.'
+          }
+          $app = Start-Process -FilePath $exe -ArgumentList '--startup' -PassThru
+          try {
+            if ($app.WaitForExit(4000)) { throw "PopMiMi exited during startup with $($app.ExitCode)." }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -InputObject $app }
+            if (!$app.WaitForExit(5000)) { throw 'The smoke test process did not exit.' }
+          }
+          $uninstall = Start-Process -FilePath (Join-Path $location 'unins000.exe') -ArgumentList $common -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe) -or (Get-ItemPropertyValue -Path $startup -Name PopMiMi -ErrorAction SilentlyContinue) -or !(Test-Path $sentinel)) {
+            throw 'Uninstall did not remove the application and startup entry while preserving user data.'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.runtime }}-installer
+          path: dist/release/*-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  stage-release:
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Upload both installers to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "release/PopMiMi-$GITHUB_REF_NAME-win-arm64-Setup.exe" \
+            "release/PopMiMi-$GITHUB_REF_NAME-win-x64-Setup.exe" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "PopMiMi $GITHUB_REF_NAME" --generate-notes
