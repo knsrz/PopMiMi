@@ -3,13 +3,23 @@ name: Windows release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
   installer:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runtime: win-x64
@@ -25,6 +35,8 @@ jobs:
       EXPECTED_MACHINE: ${{ matrix.machine }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -33,7 +45,7 @@ jobs:
         run: |
           [xml]$project = Get-Content PopMiMi.csproj -Raw
           $version = $project.Project.PropertyGroup.Version
-          if ($env:GITHUB_REF_NAME -cne "v$version") {
+          if ($env:RELEASE_TAG -cne "v$version") {
             throw "Release tag must match the project version v$version."
           }
           dotnet publish PopMiMi.csproj -c Release -r $env:RUNTIME --self-contained true -p:DebugType=None -o "dist/publish/$env:RUNTIME"
@@ -44,7 +56,7 @@ jobs:
       - name: Smoke test installation, repair and uninstall
         shell: pwsh
         run: |
-          $setup = (Get-Item "dist/release/PopMiMi-$env:GITHUB_REF_NAME-$env:RUNTIME-Setup.exe").FullName
+          $setup = (Get-Item "dist/release/PopMiMi-$env:RELEASE_TAG-$env:RUNTIME-Setup.exe").FullName
           $location = Join-Path $env:RUNNER_TEMP 'PopMiMi test install'
           $common = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
           $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -62,7 +74,7 @@ jobs:
             }
           }
           $exe = Join-Path $location 'PopMiMi.exe'
-          if ((Get-Item $exe).VersionInfo.FileVersion -ne ($env:GITHUB_REF_NAME.TrimStart('v') + '.0')) {
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne ($env:RELEASE_TAG.TrimStart('v') + '.0')) {
             throw 'Installed executable has the wrong version.'
           }
           $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
@@ -84,7 +96,8 @@ jobs:
             if (!$app.WaitForExit(5000)) { throw 'The smoke test process did not exit.' }
           }
           $uninstall = Start-Process -FilePath (Join-Path $location 'unins000.exe') -ArgumentList $common -Wait -PassThru
-          if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe) -or (Get-ItemPropertyValue -Path $startup -Name PopMiMi -ErrorAction SilentlyContinue) -or !(Test-Path $sentinel)) {
+          $startupEntryRemains = (Get-Item -LiteralPath $startup).GetValueNames() -contains 'PopMiMi'
+          if ($uninstall.ExitCode -ne 0 -or (Test-Path $exe) -or $startupEntryRemains -or !(Test-Path $sentinel)) {
             throw 'Uninstall did not remove the application and startup entry while preserving user data.'
           }
       - uses: actions/upload-artifact@v4
@@ -109,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "release/PopMiMi-$GITHUB_REF_NAME-win-arm64-Setup.exe" \
-            "release/PopMiMi-$GITHUB_REF_NAME-win-x64-Setup.exe" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "PopMiMi $GITHUB_REF_NAME" --generate-notes
+          gh release create "$RELEASE_TAG" \
+            "release/PopMiMi-$RELEASE_TAG-win-arm64-Setup.exe" \
+            "release/PopMiMi-$RELEASE_TAG-win-x64-Setup.exe" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "PopMiMi $RELEASE_TAG" --generate-notes
