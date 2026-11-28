@@ -53,6 +53,9 @@ jobs:
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           & $compiler "/DAppVersion=$version" "/DRuntimeId=$env:RUNTIME" installer/PopMiMi.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
+      - name: Check toolbar feedback and update cleanup
+        shell: pwsh
+        run: dotnet run --project tests/PopMiMi.Regression.csproj -c Release
       - name: Smoke test installation, repair and uninstall
         shell: pwsh
         run: |

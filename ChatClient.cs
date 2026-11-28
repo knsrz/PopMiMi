@@ -202,6 +202,9 @@ internal sealed class ChatClient
                 fullContent.ValueKind == JsonValueKind.String &&
                 fullContent.GetString() is { } answer && !string.IsNullOrWhiteSpace(answer))
             {
+                if (fullChoices[0].TryGetProperty("finish_reason", out var finishReason) &&
+                    finishReason.ValueKind == JsonValueKind.String && finishReason.GetString() == "length")
+                    throw new InvalidOperationException("模型已达到输出限制。");
                 onDelta?.Invoke(answer);
                 return answer;
             }

@@ -8,10 +8,12 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>PopMiMi.ico</ApplicationIcon>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Product>PopMiMi</Product>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="PopMiMi.Regression" />
     <EmbeddedResource Include="PopMiMi.ico" />
   </ItemGroup>
 </Project>

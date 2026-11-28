@@ -28,7 +28,6 @@ internal sealed class App : WpfApplication
     private SettingsWindow? settingsWindow;
     private ResultWindow? resultWindow;
     private CancellationTokenSource? pendingSelection;
-    private Task<string?>? clipboardRestore;
     private TargetSelection? active;
     private PointerGesture? down;
     private PointerGesture? lastClick;
@@ -70,6 +69,7 @@ internal sealed class App : WpfApplication
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        AppUpdates.CleanPreviousDownloads(Path.GetTempPath());
         (settings, settingsNotice) = SettingsStore.Load();
         Theme.Initialize(settings.Theme);
 
@@ -282,6 +282,7 @@ internal sealed class App : WpfApplication
         bool entered = false;
         try
         {
+            uint clipboardSequence = settings.CompatibilityMode ? ClipboardExchange.Sequence : 0;
             await Task.Delay(80, cancellation.Token);
             await selectionGate.WaitAsync(cancellation.Token);
             entered = true;
@@ -296,17 +297,10 @@ internal sealed class App : WpfApplication
             var selection = probe.Selection;
             if (selection is null && settings.CompatibilityMode && probe.MayUseClipboard && focus != 0)
             {
-                clipboardRestore = ClipboardExchange.GetSelectionAsync(toolbar.Handle, window, focus, cancellation.Token);
-                string? copied;
-                try
-                {
-                    copied = await clipboardRestore;
-                }
-                finally
-                {
-                    clipboardRestore = null;
-                }
-                if (copied is not null)
+                string? copied = await Task.Run(() => Native.ReadEditSelection(focus, point), cancellation.Token);
+                copied ??= await ClipboardExchange.WaitForCopyAsync(toolbar.Handle, window, focus,
+                    clipboardSequence, cancellation.Token);
+                if (!string.IsNullOrWhiteSpace(copied))
                     selection = new Selection(copied, probe.Editable, null);
             }
 
@@ -369,16 +363,18 @@ internal sealed class App : WpfApplication
             return;
         }
 
-        if (!await ClipboardExchange.WriteTextAsync(toolbar.Handle, target.Selection.Text))
+        bool copied = await ClipboardExchange.WriteTextAsync(toolbar.Handle, target.Selection.Text);
+        if (!ReferenceEquals(active, target))
+            return;
+        if (!copied)
         {
             Dismiss();
             Notify("剪贴板正忙，请重新划词后再试。");
             return;
         }
 
-        active = null;
-        await toolbar.ShowCopiedFeedbackAsync();
-        Dismiss();
+        if (await toolbar.ShowCopiedFeedbackAsync() && ReferenceEquals(active, target))
+            Dismiss();
     }
 
     private void PasteSelection()
@@ -405,12 +401,10 @@ internal sealed class App : WpfApplication
     private void Notify(string message) =>
         tray.ShowBalloonTip(2500, "PopMiMi", message, Forms.ToolTipIcon.Info);
 
-    private async void ExitApp()
+    private void ExitApp()
     {
         paused = true;
         Dismiss();
-        if (clipboardRestore is { } restoration)
-            await restoration;
         if (!Dispatcher.HasShutdownStarted)
             Shutdown();
     }

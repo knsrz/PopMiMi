@@ -130,6 +130,37 @@ internal static class AppUpdates
             throw new InvalidDataException("安装包校验失败，请重试。");
     }
 
+    internal static void CleanPreviousDownloads(string temporaryRoot)
+    {
+        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
+        try
+        {
+            var root = new DirectoryInfo(temporaryRoot);
+            foreach (var directory in root.GetDirectories("PopMiMi-Update-*", options))
+            {
+                foreach (var file in directory.GetFiles("PopMiMi-v*-Setup.exe", options))
+                {
+                    if (System.Text.RegularExpressions.Regex.IsMatch(file.Name,
+                        @"^PopMiMi-v[0-9]+\.[0-9]+\.[0-9]+-win-(arm64|x64)-Setup\.exe$"))
+                        _ = RemoveWhenReleasedAsync(file.FullName);
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static async Task RemoveWhenReleasedAsync(string path)
+    {
+        // Setup may start the upgraded application before releasing its own executable.
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            RemoveDownload(path);
+            if (!File.Exists(path))
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(5));
+        }
+    }
+
     internal static void RemoveDownload(string path)
     {
         try

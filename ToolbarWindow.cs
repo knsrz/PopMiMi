@@ -194,7 +194,7 @@ internal sealed class ToolbarWindow : Window
         feedbackCts = null;
     }
 
-    internal async Task ShowCopiedFeedbackAsync()
+    internal async Task<bool> ShowCopiedFeedbackAsync()
     {
         CancelFeedback();
         var cts = new CancellationTokenSource();
@@ -203,9 +203,11 @@ internal sealed class ToolbarWindow : Window
         try
         {
             await Task.Delay(520, cts.Token);
+            return !cts.IsCancellationRequested;
         }
         catch (OperationCanceledException)
         {
+            return false;
         }
         finally
         {

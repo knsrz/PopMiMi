@@ -177,7 +177,7 @@ internal sealed partial class SettingsWindow : Window
         }
 
         options.Children.Add(Ui.Divider());
-        options.Children.Add(ToggleRow("划词兼容模式", "读取选区失败时，尝试临时通过剪贴板获取文字。", compatibility));
+        options.Children.Add(ToggleRow("划词兼容模式", "部分应用无法直接读取选区。划词后 5 秒内按 Ctrl+C，可用复制的文字打开工具栏。", compatibility));
         body.Children.Add(Ui.Card(options));
 
         var appearance = new StackPanel();

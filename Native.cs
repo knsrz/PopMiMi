@@ -156,6 +156,38 @@ internal static class Native
         return name.ToString().Contains("Edit", StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static string? ReadEditSelection(nint focus, Point pointer)
+    {
+        if (focus == 0 || WindowFromPoint(pointer) != focus || IsNativePassword(focus))
+            return null;
+
+        var name = new System.Text.StringBuilder(64);
+        GetClassName(focus, name, name.Capacity);
+        if (!name.ToString().Equals("Edit", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        const uint getSelection = 0x00B0;
+        const uint getText = 0x000D;
+        const uint abortIfHung = 2;
+        if (GetEditRange(focus, getSelection, out int start, out int end, abortIfHung, 200, out _) == 0 ||
+            start < 0 || end <= start || end > 1024 * 1024)
+            return null;
+
+        var buffer = new System.Text.StringBuilder(end + 1);
+        if (GetEditText(focus, getText, buffer.Capacity, buffer, abortIfHung, 200, out var count) == 0 ||
+            count < end || buffer.Length < end)
+            return null;
+        return buffer.ToString(start, end - start);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern nint GetEditRange(nint window, uint message, out int start, out int end,
+        uint flags, uint timeout, out nint result);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    private static extern nint GetEditText(nint window, uint message, nint capacity, System.Text.StringBuilder text,
+        uint flags, uint timeout, out nint result);
+
     internal static void MakeNonActivating(nint window)
     {
         const int exStyle = -20;
