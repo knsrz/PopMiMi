@@ -1,8 +1,10 @@
 # PopMiMi
 
-PopMiMi 是 Windows 11 划词 AI 助手。在支持文本选区的应用里拖选文字或双击选词，悬浮工具栏会显示复制、粘贴和已启用的 AI 动作。AI 结果可以直接编辑，再点右下角的「复制结果」。
+PopMiMi 是 Windows 10 / 11 划词 AI 助手。在支持文本选区的应用里拖选文字或双击选词，悬浮工具栏会显示复制、粘贴和已启用的 AI 动作。AI 结果可以直接编辑，再点右下角的「复制结果」。
 
 ## 安装与设置
+
+最低系统版本为 64 位 Windows 10 1809（内部版本 17763）。安装包自带 .NET 桌面运行时。
 
 从 [GitHub Release](https://github.com/knsrz/PopMiMi/releases/latest) 下载与你的 Windows 架构对应的 `Setup.exe`。Intel 或 AMD 电脑使用 x64 版。Apple 芯片 Mac 上的 Parallels Windows 11 使用 ARM64 版。安装只对当前 Windows 用户生效，可以从开始菜单打开 PopMiMi。
 

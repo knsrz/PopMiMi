@@ -192,7 +192,8 @@ internal static class Native
 
     internal static void ApplyWindowChrome(nint hwnd, bool dark, System.Windows.Media.Color caption, System.Windows.Media.Color text)
     {
-        if (hwnd == 0)
+        // Windows 10 uses the system title bar and border.
+        if (hwnd == 0 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
             return;
 
         try

@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - runtime: win-x64
-            runner: windows-2025
+            runner: windows-2022
             machine: '0x8664'
           - runtime: win-arm64
             runner: windows-11-arm
